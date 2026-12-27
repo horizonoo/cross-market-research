@@ -1,0 +1,33 @@
+# Python build & cache artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.venv/
+venv/
+
+# Local secrets & environment variables
+.env
+.env.*
+!.env.example
+
+# Local databases & lakehouse storage
+data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
