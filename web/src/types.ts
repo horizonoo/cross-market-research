@@ -71,6 +71,12 @@ export interface ResearchThesisPayload {
   dcfInputs: DcfInputs;
 }
 
+export interface ResearchThesisDoc
+  extends Omit<ResearchThesisPayload, 'falsificationTriggers' | 'sotpSegments'> {
+  falsificationTriggersJson: string;
+  sotpSegmentsJson: string;
+}
+
 export interface ResearchThesis extends ResearchThesisPayload {
   id: string;
   isShowcase?: boolean;
@@ -133,4 +139,4 @@ export const CURRENCY_SYMBOL: Record<Currency, string> = {
 };
 
 export const SYMBOL_PATTERN = /^[A-Z0-9._-]+$/;
-export const DATE_PATTERN = /^(|\d{4}-\d{2}-\d{2})$/;
+export const DATE_PATTERN = /^(|\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))$/;

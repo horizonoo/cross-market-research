@@ -63,7 +63,9 @@ import {
   type QuarterlyCheck,
   type QuarterlyCheckPayload,
   type ResearchThesis,
+  type ResearchThesisDoc,
   type ResearchThesisPayload,
+  type SotpSegment,
   type Stance,
   type TrafficLight,
 } from './types';
@@ -88,6 +90,102 @@ function clamp(num: number, min: number, max: number, fallback = min): number {
   return Math.min(max, Math.max(min, num));
 }
 
+function formatErrorCode(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string' && code.length > 0) {
+      return `（${code}）`;
+    }
+  }
+  return '';
+}
+
+function isValidCalendarDate(value: string): boolean {
+  if (value === '') return true;
+  if (!DATE_PATTERN.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function serializeThesisDoc(payload: ResearchThesisPayload): ResearchThesisDoc {
+  const { falsificationTriggers, sotpSegments, ...rest } = payload;
+  const falsificationTriggersJson = JSON.stringify(falsificationTriggers);
+  if (falsificationTriggersJson.length > 2500) {
+    throw new Error('证伪触发器总长度超出上限（最多 2,500 字符），请精简后保存。');
+  }
+  const sotpSegmentsJson = JSON.stringify(sotpSegments);
+  if (sotpSegmentsJson.length > 4000) {
+    throw new Error('SOTP 分部数据总长度超出上限（最多 4,000 字符），请精简后保存。');
+  }
+  return {
+    ...rest,
+    falsificationTriggersJson,
+    sotpSegmentsJson,
+  };
+}
+
+function deserializeThesisDoc(
+  id: string,
+  data: ResearchThesisDoc & {
+    createdAt?: ResearchThesis['createdAt'];
+    updatedAt?: ResearchThesis['updatedAt'];
+  }
+): ResearchThesis {
+  let falsificationTriggers: string[] = [];
+  try {
+    const parsed = JSON.parse(data.falsificationTriggersJson || '[]');
+    if (Array.isArray(parsed)) {
+      falsificationTriggers = parsed
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.slice(0, 300))
+        .slice(0, 6);
+    }
+  } catch {
+    falsificationTriggers = [];
+  }
+
+  let sotpSegments: SotpSegment[] = [];
+  try {
+    const parsed = JSON.parse(data.sotpSegmentsJson || '[]');
+    if (Array.isArray(parsed)) {
+      sotpSegments = parsed
+        .filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+        )
+        .slice(0, 10)
+        .map((item) => ({
+          name: typeof item.name === 'string' ? item.name.slice(0, 80) : '未命名分部',
+          metricLabel:
+            typeof item.metricLabel === 'string' ? item.metricLabel.slice(0, 40) : '指标',
+          metricValue:
+            typeof item.metricValue === 'number' && Number.isFinite(item.metricValue)
+              ? clamp(item.metricValue, -100000, 1000000, 0)
+              : 0,
+          multiple:
+            typeof item.multiple === 'number' && Number.isFinite(item.multiple)
+              ? clamp(item.multiple, 0, 500, 0)
+              : 0,
+        }));
+    }
+  } catch {
+    sotpSegments = [];
+  }
+
+  const { falsificationTriggersJson: _tj, sotpSegmentsJson: _sj, ...rest } = data;
+  return {
+    id,
+    ...rest,
+    falsificationTriggers,
+    sotpSegments,
+  };
+}
+
 function sanitizeThesisForWrite(
   draft: ResearchThesis,
   ownerId: string
@@ -104,8 +202,8 @@ function sanitizeThesisForWrite(
     throw new Error('请填写公司或指数名称。');
   }
   const nextCatalystDate = draft.nextCatalystDate.trim();
-  if (!DATE_PATTERN.test(nextCatalystDate)) {
-    throw new Error('下次催化日期需留空或符合 YYYY-MM-DD 格式。');
+  if (!isValidCalendarDate(nextCatalystDate)) {
+    throw new Error('下次催化日期需留空或为有效的 YYYY-MM-DD 公历日期。');
   }
 
   const falsificationTriggers = draft.falsificationTriggers
@@ -229,13 +327,15 @@ export default function App() {
       unsubTheses = onSnapshot(
         thesesQ,
         (snap) => {
-          const items: ResearchThesis[] = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as ResearchThesisPayload & {
-              createdAt?: ResearchThesis['createdAt'];
-              updatedAt?: ResearchThesis['updatedAt'];
-            }),
-          }));
+          const items: ResearchThesis[] = snap.docs.map((d) =>
+            deserializeThesisDoc(
+              d.id,
+              d.data() as ResearchThesisDoc & {
+                createdAt?: ResearchThesis['createdAt'];
+                updatedAt?: ResearchThesis['updatedAt'];
+              }
+            )
+          );
           items.sort((a, b) => a.symbol.localeCompare(b.symbol));
           setCloudTheses(items);
           setLoadingCloud(false);
@@ -412,8 +512,9 @@ export default function App() {
       const u = await ensureSignedIn();
       if (!u) return;
       const payload = createBlankThesisPayload(u.uid);
+      const wireDoc = serializeThesisDoc(payload);
       const ref = await addDoc(collection(db, 'theses'), {
-        ...payload,
+        ...wireDoc,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -423,10 +524,18 @@ export default function App() {
       setActiveTab('thesis');
       setToast({ kind: 'ok', text: '已创建新标的论点，请修改代码与参数后保存。' });
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, 'theses');
-      } catch {
-        setToast({ kind: 'err', text: '创建标的失败，请稍后重试。' });
+      const code = formatErrorCode(err);
+      if (err instanceof Error && !code && !err.message.includes('permission')) {
+        setToast({ kind: 'err', text: err.message });
+      } else {
+        try {
+          handleFirestoreError(err, OperationType.CREATE, 'theses');
+        } catch {
+          setToast({
+            kind: 'err',
+            text: `创建标的失败${code}，请稍后重试。`,
+          });
+        }
       }
     } finally {
       setBusy(false);
@@ -441,8 +550,9 @@ export default function App() {
       let firstId = '';
       for (const s of SHOWCASE_THESES) {
         const payload = cloneShowcasePayload(s, u.uid);
+        const wireDoc = serializeThesisDoc(payload);
         const ref = await addDoc(collection(db, 'theses'), {
-          ...payload,
+          ...wireDoc,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -454,10 +564,18 @@ export default function App() {
       setIsDirty(false);
       setToast({ kind: 'ok', text: '已导入 3 个标杆示范模型（GOOGL、00700、600519）至个人库。' });
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, 'theses');
-      } catch {
-        setToast({ kind: 'err', text: '导入示范模型失败，请重试。' });
+      const code = formatErrorCode(err);
+      if (err instanceof Error && !code && !err.message.includes('permission')) {
+        setToast({ kind: 'err', text: err.message });
+      } else {
+        try {
+          handleFirestoreError(err, OperationType.CREATE, 'theses');
+        } catch {
+          setToast({
+            kind: 'err',
+            text: `导入示范模型失败${code}，请重试。`,
+          });
+        }
       }
     } finally {
       setBusy(false);
@@ -471,11 +589,12 @@ export default function App() {
       if (!u) return;
 
       const payload = sanitizeThesisForWrite(draft, u.uid);
+      const wireDoc = serializeThesisDoc(payload);
 
       if (draft.isShowcase || !user || draft.ownerId !== u.uid) {
         // Save a personal copy when editing a showcase model after deferred sign-in.
         const ref = await addDoc(collection(db, 'theses'), {
-          ...payload,
+          ...wireDoc,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -485,20 +604,24 @@ export default function App() {
         setToast({ kind: 'ok', text: `已将 ${payload.symbol} 保存至你的个人投研库。` });
       } else {
         await updateDoc(doc(db, 'theses', draft.id), {
-          ...payload,
+          ...wireDoc,
           updatedAt: serverTimestamp(),
         });
         setIsDirty(false);
         setToast({ kind: 'ok', text: `${payload.symbol} 的论点与估值参数已保存。` });
       }
     } catch (err) {
-      if (err instanceof Error && !err.message.includes('permission')) {
+      const code = formatErrorCode(err);
+      if (err instanceof Error && !code && !err.message.includes('permission')) {
         setToast({ kind: 'err', text: err.message });
       } else {
         try {
           handleFirestoreError(err, OperationType.WRITE, `theses/${draft.id}`);
         } catch {
-          setToast({ kind: 'err', text: '保存失败，请检查输入参数后重试。' });
+          setToast({
+            kind: 'err',
+            text: `保存失败${code}，请检查输入参数后重试。`,
+          });
         }
       }
     } finally {
@@ -515,14 +638,21 @@ export default function App() {
     try {
       const u = await ensureSignedIn();
       if (!u) return;
+      const relatedChecks = cloudChecks.filter((c) => c.thesisId === draft.id);
+      for (const chk of relatedChecks) {
+        await deleteDoc(doc(db, 'quarterlyChecks', chk.id));
+      }
       await deleteDoc(doc(db, 'theses', draft.id));
       setIsDirty(false);
-      setToast({ kind: 'info', text: `已删除 ${draft.symbol}。` });
+      setToast({ kind: 'info', text: `已删除 ${draft.symbol} 及其关联追踪记录。` });
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.DELETE, `theses/${draft.id}`);
       } catch {
-        setToast({ kind: 'err', text: '删除失败，请重试。' });
+        setToast({
+          kind: 'err',
+          text: `删除失败${formatErrorCode(err)}，请重试。`,
+        });
       }
     } finally {
       setBusy(false);
@@ -542,22 +672,31 @@ export default function App() {
       if (!u) return;
 
       let targetThesisId = draft.id;
+      let targetSymbol =
+        draft.symbol.trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 32) || 'ITEM';
       if (draft.isShowcase || !user || draft.ownerId !== u.uid) {
         const thesisPayload = sanitizeThesisForWrite(draft, u.uid);
+        const wireDoc = serializeThesisDoc(thesisPayload);
         const created = await addDoc(collection(db, 'theses'), {
-          ...thesisPayload,
+          ...wireDoc,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
         targetThesisId = created.id;
+        targetSymbol = thesisPayload.symbol;
         setSelectedId(created.id);
         setDraft({ id: created.id, ...thesisPayload, isShowcase: false });
+      } else {
+        const persisted = cloudTheses.find((t) => t.id === draft.id);
+        if (persisted?.symbol) {
+          targetSymbol = persisted.symbol;
+        }
       }
 
       const payload: QuarterlyCheckPayload = {
         ownerId: u.uid,
         thesisId: targetThesisId,
-        symbol: draft.symbol.trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 32) || 'ITEM',
+        symbol: targetSymbol,
         quarter: (checkQuarter.trim() || '2026Q4').slice(0, 24),
         status: checkStatus,
         metricSummary: summary.slice(0, 1000),
@@ -575,7 +714,10 @@ export default function App() {
       try {
         handleFirestoreError(err, OperationType.CREATE, 'quarterlyChecks');
       } catch {
-        setToast({ kind: 'err', text: '保存季度追踪日志失败。' });
+        setToast({
+          kind: 'err',
+          text: `保存季度追踪日志失败${formatErrorCode(err)}。`,
+        });
       }
     } finally {
       setBusy(false);
@@ -592,7 +734,10 @@ export default function App() {
       try {
         handleFirestoreError(err, OperationType.DELETE, `quarterlyChecks/${checkId}`);
       } catch {
-        setToast({ kind: 'err', text: '删除追踪记录失败。' });
+        setToast({
+          kind: 'err',
+          text: `删除追踪记录失败${formatErrorCode(err)}。`,
+        });
       }
     } finally {
       setBusy(false);
