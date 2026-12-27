@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "ResearchThesis": {
+      "title": "Research Thesis",
+      "description": "Cross-market equity or index investment thesis with SOTP bridge and 10Y economic UFCF DCF assumptions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated user UID owning this research thesis.",
+          "maxLength": 128
+        },
+        "market": {
+          "type": "string",
+          "description": "Listing market code.",
+          "enum": ["US", "HK", "CN", "INDEX"]
+        },
+        "symbol": {
+          "type": "string",
+          "description": "Canonical ticker or index symbol.",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9._-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Company or index display name.",
+          "maxLength": 120
+        },
+        "archetype": {
+          "type": "string",
+          "description": "Institutional valuation archetype.",
+          "enum": ["HYPERSCALER", "SAAS", "CYCLICAL", "CASH_COW", "FINANCIAL", "BIOTECH_OPT"]
+        },
+        "stance": {
+          "type": "string",
+          "description": "Current portfolio stance.",
+          "enum": ["STRONG_BUY", "ACCUMULATE_ON_DIP", "HOLD", "TRIM", "AVOID"]
+        },
+        "conviction": {
+          "type": "string",
+          "description": "Thesis conviction tier.",
+          "enum": ["HIGH", "MEDIUM", "LOW"]
+        },
+        "trafficLight": {
+          "type": "string",
+          "description": "Quarterly falsification status.",
+          "enum": ["GREEN", "YELLOW", "RED"]
+        },
+        "currency": {
+          "type": "string",
+          "description": "Quote and valuation currency.",
+          "enum": ["USD", "HKD", "CNY"]
+        },
+        "currentPrice": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "fairValueBear": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "fairValueBase": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "fairValueBull": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "buyBelow": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "trimAbove": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "coreThesis": { "type": "string", "maxLength": 4000 },
+        "valuationAnchor": { "type": "string", "maxLength": 300 },
+        "nextCatalystDate": { "type": "string", "maxLength": 32 },
+        "falsificationTriggers": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "type": "string", "maxLength": 300 }
+        },
+        "sotpSegments": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "maxLength": 80 },
+              "metricLabel": { "type": "string", "maxLength": 40 },
+              "metricValue": { "type": "number", "minimum": -100000, "maximum": 1000000 },
+              "multiple": { "type": "number", "minimum": 0, "maximum": 500 }
+            },
+            "required": ["name", "metricLabel", "metricValue", "multiple"]
+          }
+        },
+        "netCash": { "type": "number", "minimum": -1000000, "maximum": 1000000 },
+        "hqDrag": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "sharesOut": { "type": "number", "minimum": 0.001, "maximum": 100000 },
+        "dcfInputs": {
+          "type": "object",
+          "properties": {
+            "revenueBase": { "type": "number", "minimum": 0.001, "maximum": 5000000 },
+            "baseEbit": { "type": "number", "minimum": -100000, "maximum": 1000000 },
+            "taxRate": { "type": "number", "minimum": 0, "maximum": 0.6 },
+            "daPct": { "type": "number", "minimum": 0, "maximum": 0.6 },
+            "capexPct": { "type": "number", "minimum": 0, "maximum": 1.0 },
+            "nwcPct": { "type": "number", "minimum": -0.3, "maximum": 0.5 },
+            "growthY1to5": { "type": "number", "minimum": -0.5, "maximum": 0.8 },
+            "growthY6to10": { "type": "number", "minimum": -0.3, "maximum": 0.5 },
+            "terminalGrowth": { "type": "number", "minimum": -0.05, "maximum": 0.06 },
+            "ronic": { "type": "number", "minimum": 0.01, "maximum": 1.0 },
+            "wacc": { "type": "number", "minimum": 0.02, "maximum": 0.25 }
+          },
+          "required": [
+            "revenueBase",
+            "baseEbit",
+            "taxRate",
+            "daPct",
+            "capexPct",
+            "nwcPct",
+            "growthY1to5",
+            "growthY6to10",
+            "terminalGrowth",
+            "ronic",
+            "wacc"
+          ]
+        },
+        "createdAt": { "type": "string", "description": "Firestore server timestamp at creation." },
+        "updatedAt": { "type": "string", "description": "Firestore server timestamp at last update." }
+      },
+      "required": [
+        "ownerId",
+        "market",
+        "symbol",
+        "companyName",
+        "archetype",
+        "stance",
+        "conviction",
+        "trafficLight",
+        "currency",
+        "currentPrice",
+        "fairValueBear",
+        "fairValueBase",
+        "fairValueBull",
+        "buyBelow",
+        "trimAbove",
+        "coreThesis",
+        "valuationAnchor",
+        "nextCatalystDate",
+        "falsificationTriggers",
+        "sotpSegments",
+        "netCash",
+        "hqDrag",
+        "sharesOut",
+        "dcfInputs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuarterlyCheck": {
+      "title": "Quarterly Check",
+      "description": "Quarterly traffic-light falsification review record tied to a user thesis.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "thesisId": { "type": "string", "maxLength": 128 },
+        "symbol": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9._-]+$" },
+        "quarter": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["GREEN", "YELLOW", "RED"] },
+        "metricSummary": { "type": "string", "maxLength": 1000 },
+        "actionTaken": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "description": "Firestore server timestamp at creation." },
+        "updatedAt": { "type": "string", "description": "Firestore server timestamp at last update." }
+      },
+      "required": [
+        "ownerId",
+        "thesisId",
+        "symbol",
+        "quarter",
+        "status",
+        "metricSummary",
+        "actionTaken",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/theses/{thesisId}": {
+      "schema": "ResearchThesis",
+      "description": "Private user-owned cross-market research theses and valuation models."
+    },
+    "/quarterlyChecks/{checkId}": {
+      "schema": "QuarterlyCheck",
+      "description": "Private user-owned quarterly traffic-light review records."
+    }
+  }
+}
